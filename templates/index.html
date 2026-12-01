@@ -15,6 +15,34 @@
 
 <div id="map" role="application" aria-label="Map of desertification events by region"></div>
 
+<section id="filters" aria-label="Event filters">
+    <h2 class="section-head">Filters</h2>
+    <div class="filter-body">
+        <label class="filter-field">
+            <span class="filter-label">Topic</span>
+            <select class="filter-select" name="topic">
+                <option value="">All topics</option>
+                <option value="fmnr">fmnr</option>
+                <option value="agroforestry">agroforestry</option>
+                <option value="water">water</option>
+                <option value="soil">soil</option>
+                <option value="policy">policy</option>
+                <option value="funding">funding</option>
+                <option value="technology">technology</option>
+                <option value="ecosystem">ecosystem</option>
+            </select>
+        </label>
+        <label class="filter-field">
+            <span class="filter-label">Signal type</span>
+            <select class="filter-select" name="signal_type">
+                <option value="">All signal types</option>
+                <option value="new">new</option>
+                <option value="reinforcement">reinforcement</option>
+            </select>
+        </label>
+    </div>
+</section>
+
 <section id="info" aria-live="polite">
     <h2 class="section-head">Region info</h2>
     <div id="info-body">Hover over or focus a region</div>
