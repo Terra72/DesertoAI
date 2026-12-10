@@ -1,3 +1,5 @@
+import os
+
 from flask import Flask, jsonify, render_template, request
 from deserto.store.repository import EventRepository
 from eval.taxonomy import REGIONS, TOPICS
@@ -64,4 +66,5 @@ def api_regions():
     return jsonify(repo.count_by_region())
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    # The debugger allows code execution, so it is opt-in and local only
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1")
