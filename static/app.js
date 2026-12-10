@@ -43,6 +43,34 @@ var COORDS = {
     "multi-region": [-30, -15]
 };
 
+// Leaf regions that roll up into each parent. Mirrors PARENTS in
+// eval/taxonomy.py, so filtered pin counts match the server's /api/regions.
+var PARENTS = {
+    "north-america": ["americas-drylands"],
+    "south-america": ["americas-drylands"],
+    "africa": ["sahel-west-africa", "horn-east-africa", "southern-africa", "mena"],
+    "north-asia": ["central-asia"],
+    "east-asia": ["south-east-asia"],
+    "europe": ["mediterranean-southern-europe"],
+    "oceania": ["australia"],
+    "middle-east": ["mena"]
+};
+
+// Server caps /api/events at this many rows (MAX_LIMIT in app.py); ask for the
+// full page so filtered counts are accurate for the current dataset.
+var MAX_EVENTS = 200;
+
+// Active filters. An empty string means "all", matching the "All" option.
+var filters = {topic: "", signal_type: ""};
+
+// Query fragment for the active filters, appended to /api/events requests.
+function filterQuery() {
+    return Object.entries(filters)
+        .filter(([, value]) => value)
+        .map(([name, value]) => "&" + name + "=" + encodeURIComponent(value))
+        .join("");
+}
+
 var info = document.getElementById("info-body");
 
 // Escape feed text before putting it in innerHTML
@@ -62,7 +90,7 @@ var hovered;
 // Show the latest event for a region. Parents include their leaves.
 function showLatest(region) {
     hovered = region;
-    fetch("/api/events?limit=1&region=" + region)
+    fetch("/api/events?limit=1&region=" + region + filterQuery())
     .then(response => {
         if (!response.ok) throw new Error(response.status);
         return response.json();
@@ -161,22 +189,27 @@ function eventCard(event) {
 
 var opened;
 
+// Latest pin counts for the active filters, region -> count. Keyed by region so
+// the panel and pin labels read the filtered total without another request.
+var currentCounts = {};
+
 // Open the side panel with recent events for a region. Parents include their leaves.
-function showPanel(region, count) {
+function showPanel(region) {
     opened = region;
     panelTitle.textContent = region;
     panelCount.textContent = "";
     panelBody.replaceChildren(el("p", "state", "Loading events..."));
     panel.hidden = false;
 
-    fetch("/api/events?limit=" + EVENT_LIMIT + "&region=" + region)
+    fetch("/api/events?limit=" + EVENT_LIMIT + "&region=" + region + filterQuery())
     .then(response => {
         if (!response.ok) throw new Error(response.status);
         return response.json();
     })
     .then(events => {
         if (opened !== region) return;
-        panelCount.textContent = countText(events.length, Math.max(count, events.length));
+        var total = Math.max(currentCounts[region] || 0, events.length);
+        panelCount.textContent = countText(events.length, total);
         panelBody.replaceChildren(...(events.length
             ? events.map(eventCard)
             : [el("p", "state", "No events for this region yet")]));
@@ -189,7 +222,7 @@ function showPanel(region, count) {
 
 // Make a pin reachable by keyboard: Tab to focus (shows hover info),
 // Enter or Space to open the side panel, same as mouse hover and click.
-function makeFocusable(marker, region, count, label) {
+function makeFocusable(marker, region, label) {
     var node = marker.getElement();
     if (!node) return;
     node.setAttribute("tabindex", "0");
@@ -199,7 +232,7 @@ function makeFocusable(marker, region, count, label) {
     node.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            showPanel(region, count);
+            showPanel(region);
         }
     });
 }
@@ -209,38 +242,93 @@ document.getElementById("panel-close").addEventListener("click", () => {
     panel.hidden = true;
 });
 
-fetch("/api/regions")
-.then(response => {
-    if (!response.ok) throw new Error(response.status);
-    return response.json();
-})
-.then(counts => {
+var markers = {};
+
+function pinLabel(region, count) {
+    return region + ": " + count + (count === 1 ? " event" : " events");
+}
+
+// Draw or restyle a pin per region, scaling radius to the biggest count.
+function renderPins(counts) {
+    currentCounts = counts;
     var max = Math.max(1, ...Object.values(counts));
 
     // Biggest first, so small pins stay on top and hoverable
-    var regions = Object.entries(counts)
-        .filter(([region]) => COORDS[region])
-        .sort((a, b) => b[1] - a[1]);
+    var regions = Object.keys(counts)
+        .filter(region => COORDS[region])
+        .sort((a, b) => counts[b] - counts[a]);
 
-    for (const [region, count] of regions) {
-        var marker = L.circleMarker(COORDS[region], {
-            radius: radius(count, max),
+    for (const region of regions) {
+        var count = counts[region];
+        var style = {
             color: count ? "#8c3b00" : "#888",
             fillColor: count ? "#e8751a" : "#bbb",
             fillOpacity: count ? 0.7 : 0.3,
             weight: 2
-        }).addTo(map);
+        };
 
-        var label = region + ": " + count + (count === 1 ? " event" : " events");
+        var marker = markers[region];
+        if (marker) {
+            marker.setStyle(style);
+            marker.setRadius(radius(count, max));
+            marker.setTooltipContent(region + ": " + count);
+            var node = marker.getElement();
+            if (node) node.setAttribute("aria-label", pinLabel(region, count));
+            continue;
+        }
+
+        style.radius = radius(count, max);
+        marker = L.circleMarker(COORDS[region], style).addTo(map);
         marker.bindTooltip(region + ": " + count);
         marker.on("mouseover", () => showLatest(region));
-        marker.on("click", () => showPanel(region, count));
+        marker.on("click", () => showPanel(region));
+        markers[region] = marker;
 
         // Keyboard access: make each pin a focusable button.
         // circleMarker renders as an SVG path once it is on the map.
-        makeFocusable(marker, region, count, label);
+        makeFocusable(marker, region, pinLabel(region, count));
     }
-})
-.catch(() => {
-    info.textContent = "Could not load regions";
-});
+}
+
+// Roll leaf-region event counts up to parents, matching count_by_region.
+function countsFromEvents(events) {
+    var byRegion = {};
+    for (const event of events) {
+        byRegion[event.region] = (byRegion[event.region] || 0) + 1;
+    }
+    var counts = {};
+    for (const region of Object.keys(COORDS)) {
+        var group = [region].concat(PARENTS[region] || []);
+        counts[region] = group.reduce((n, leaf) => n + (byRegion[leaf] || 0), 0);
+    }
+    return counts;
+}
+
+// Load pin counts for the active filters, then refresh an open panel.
+// No filters: use the server's /api/regions. Filtered: count /api/events.
+function loadCounts() {
+    var query = filterQuery();
+    var url = query ? "/api/events?limit=" + MAX_EVENTS + query : "/api/regions";
+
+    fetch(url)
+    .then(response => {
+        if (!response.ok) throw new Error(response.status);
+        return response.json();
+    })
+    .then(data => {
+        renderPins(query ? countsFromEvents(data) : data);
+        if (opened) showPanel(opened);
+    })
+    .catch(() => {
+        info.textContent = "Could not load regions";
+    });
+}
+
+for (const select of document.querySelectorAll(".filter-select")) {
+    select.addEventListener("change", event => {
+        filters[event.target.name] = event.target.value;
+        loadCounts();
+    });
+}
+
+loadCounts();

@@ -49,6 +49,43 @@ body {
 }
 #info-body { padding: 10px; }
 
+/* Filters: themed dropdowns that refetch events and rescale the pins */
+#filters {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    width: 220px;
+    max-width: calc(100vw - 20px);
+    background: var(--dust);
+    border: 4px solid var(--earth);
+    z-index: 1000;
+}
+.filter-body {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.filter-field { display: flex; flex-direction: column; gap: 4px; }
+.filter-label {
+    font-family: var(--pixel);
+    font-size: 9px;
+    color: var(--earth);
+}
+.filter-select {
+    font-family: var(--body);
+    font-size: 13px;
+    padding: 6px;
+    color: var(--earth);
+    background: var(--sand);
+    border: 2px solid var(--earth);
+    border-radius: 0;
+}
+.filter-select:focus-visible {
+    outline: 3px solid var(--night);
+    outline-offset: 2px;
+}
+
 /* Legend: a themed key for signal types and the count scale */
 #legend {
     position: absolute;
@@ -165,12 +202,8 @@ body {
 @media (max-width: 640px) {
     #map { height: 69vh; }
     #panel { width: 100%; border-left: 0; }
-    #info {
-        position: static;
-        width: auto;
-        max-width: none;
-        margin: 10px;
-    }
+    #filters,
+    #info,
     #legend {
         position: static;
         width: auto;
