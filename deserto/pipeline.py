@@ -8,6 +8,9 @@ from deserto.classify.topic_semantic import ensure_topic_vectors, detect_topic_s
 from deserto.classify.confidence import confidence_delta
 from deserto.models import Event
 
+MAX_GLOBAL_SUMMARY = 6000
+
+
 class Pipeline:
     """ingest -> relevance -> classify -> summarize -> store.
 
@@ -147,9 +150,10 @@ class Pipeline:
             "update": event.summary
         })
 
+        # Keep the newest text only, so the prompt context stays bounded
         self.state["global_summary"] = (
             self.state["global_summary"] + "\n" + event.summary
-        ).strip()
+        ).strip()[-MAX_GLOBAL_SUMMARY:]
 
         # ---------- Region ----------
         if event.region not in self.state["regions"]:
